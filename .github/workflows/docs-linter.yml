@@ -1,0 +1,70 @@
+name: Docs-as-Code Quality Gate
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "docs/**"
+      - ".markdownlint.json"
+      - ".github/workflows/docs-linter.yml"
+
+jobs:
+  lint-docs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run markdownlint on /docs
+        uses: DavidAnson/markdownlint-action@v14
+        with:
+          config: .markdownlint.json
+          files: |
+            docs/**/*.md
+          ignore: |
+            node_modules/**
+            docs/docs/**
+
+      - name: Check for colloquialisms and slang in /docs
+        shell: bash
+        run: |
+          python3 - <<'EOF'
+          import pathlib, re, sys
+
+          banned_patterns = [
+              r"\bфіча\b", r"\bфічі\b", r"\bфічу\b", r"\bфічі\b",
+              r"\bбаг\b", r"\bбаги\b", r"\bбагів\b", r"\bбагфікс\w*\b",
+              r"\bкостыл\w*\b", r"\bмилиц\w*\b",
+              r"\bок\b", r"\bокей\b",
+              r"\bюзат\w*\b", r"\bзаюзат\w*\b",
+              r"\bпушит\w*\b", r"\bзапушит\w*\b", r"\bпуш\b",
+              r"\bкомітит\w*\b", r"\bзакомітит\w*\b",
+              r"\bмержит\w*\b", r"\bзмержит\w*\b",
+              r"\bдеплоит\w*\b", r"\bзадеплоит\w*\b",
+              r"\bрофл\w*\b", r"\bкрінж\w*\b", r"\bвайб\w*\b", r"\bізі\b"
+          ]
+          pattern = re.compile("|".join(banned_patterns), re.IGNORECASE | re.UNICODE)
+
+          docs_dir = pathlib.Path("docs")
+          if not docs_dir.exists():
+              print("Папку docs/ не знайдено.", file=sys.stderr)
+              sys.exit(1)
+
+          violations = []
+          for md_file in sorted(docs_dir.rglob("*.md")):
+              if "docs/docs/" in md_file.as_posix():
+                  continue
+              for idx, line in enumerate(md_file.read_text(encoding="utf-8").splitlines(), start=1):
+                  match = pattern.search(line)
+                  if match:
+                      violations.append(f"{md_file}:{idx}: знайдено сленг/розмовне слово '{match.group(0)}' -> {line.strip()}")
+
+          if violations:
+              print("Виявлено порушення стилю в документації:")
+              for v in violations:
+                  print(v)
+              sys.exit(1)
+
+          print("Перевірку лексики в /docs пройдено успішно.")
+          EOF
